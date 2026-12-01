@@ -302,19 +302,23 @@ def next_feed_iso(entries, interval_minutes):
 # the user's request with the schedule written for her at 5.5 months, built from the
 # 7 days to 2026-09-23 (steady ~06:00 wake, 3 naps, late third nap pushing bedtime
 # into a broken 20:00–22:00). Edit the rows here when her schedule changes.
+#
+# 2026-12-01: 4 milk feeds + 3 meals (breakfast/lunch/dinner). Nap times follow what the
+# crib camera measured 2026-11-25..27 (~08:10, ~11:40–13:00, ~16:30 catnap, bed ~19:30).
+# The 4 milks are the wake, 10:00, 14:30 and bedtime rows ("wake" and "bed" match Feed).
 
 DAY_PLAN = [  # (start, end or None, kind, label)
     ("06:00", None,    "wake",    "☀️ Wake + milk"),
-    ("08:00", "09:30", "nap",     "😴 Nap 1"),
+    ("07:00", None,    "solid",   "🥣 Breakfast"),
+    ("08:00", "09:00", "nap",     "😴 Nap 1"),
     ("10:00", None,    "feed",    "🍼 Milk"),
-    ("11:00", None,    "solid",   "🥣 Solids"),
-    ("12:00", "13:30", "nap",     "😴 Nap 2 · the long one"),
-    ("14:00", None,    "feed",    "🍼 Milk"),
-    ("16:00", "16:45", "nap",     "😴 Nap 3 · catnap"),
-    ("17:30", None,    "feed",    "🍼 Milk"),
-    ("18:00", None,    "solid",   "🥣 Solids"),
+    ("11:00", None,    "solid",   "🥣 Lunch"),
+    ("11:45", "13:00", "nap",     "😴 Nap 2 · the long one"),
+    ("14:30", None,    "feed",    "🍼 Milk"),
+    ("16:15", "16:45", "nap",     "😴 Nap 3 · catnap"),
+    ("17:30", None,    "solid",   "🥣 Dinner"),
     ("18:45", None,    "routine", "🛁 Bedtime routine"),
-    ("19:15", None,    "bed",     "🌙 Asleep for the night"),
+    ("19:15", None,    "bed",     "🌙 Milk + asleep for the night"),
 ]
 
 # Which logged event type fills which kind of row. Wake and bed both start with milk.
@@ -369,7 +373,22 @@ def day_schedule(entries, shift="10:00-18:00", now=None):
             item["drift_minutes"] = round((match - planned).total_seconds() / 60) if match else None
         items.append(item)
 
+    # Today's tally for the "Next up" card: every logged milk/meal since the morning
+    # cutoff, matched to a row or not — an off-schedule feed still fed her.
+    targets = {"Feed": 0, "Solid": 0}
+    for _, _, kind, _ in DAY_PLAN:
+        if kind in PLAN_MATCH_TYPE:
+            targets[PLAN_MATCH_TYPE[kind]] += 1
+    tally = {t: {"logged": sum(1 for e in entries
+                               if e["type"] == t
+                               and (et := datetime.fromisoformat(str(e["time"]))).date() == today
+                               and et.hour >= MORNING_CUTOFF_HOUR),
+                 "planned": n}
+             for t, n in targets.items()}
+
     return {
+        "tally": tally,
+        "match_tolerance_minutes": FEED_DRIFT_TOLERANCE_MINUTES,
         "shift_start_iso": datetime.combine(today, shift_start_t).isoformat(),
         "shift_end_iso": datetime.combine(today, shift_end_t).isoformat(),
         "items": items,
@@ -432,7 +451,7 @@ def weekly_pattern_stats(entries, sessions, days=7, max_open_minutes=None):
     """
     now = datetime.now()
     day_dates = [now.date() - timedelta(days=days - 1 - i) for i in range(days)]
-    buckets = {d.isoformat(): {"date": d.isoformat(), "sleep": [], "feeds": []}
+    buckets = {d.isoformat(): {"date": d.isoformat(), "sleep": [], "feeds": [], "solids": []}
                for d in day_dates}
 
     for s in sessions:
@@ -471,10 +490,11 @@ def weekly_pattern_stats(entries, sessions, days=7, max_open_minutes=None):
             day += timedelta(days=1)
 
     for e in entries:
-        if e["type"] == "Feed":
+        key = {"Feed": "feeds", "Solid": "solids"}.get(e["type"])
+        if key:
             bucket = buckets.get(str(e["time"])[:10])
             if bucket:
-                bucket["feeds"].append(e["time"])
+                bucket[key].append(e["time"])
 
     return {"days": [buckets[d.isoformat()] for d in day_dates]}
 

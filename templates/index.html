@@ -119,27 +119,26 @@
     .nf-late    { color: var(--danger); }
     .nf-neutral { color: var(--text-muted); font-family: inherit; font-size: 0.9rem; }
 
-    .nf-interval {
-      margin-top: 12px;
-      font-size: 0.78rem;
-      color: var(--text-muted);
+    /* Milk 2/4 · Meals 1/3 — a filled pip per logged one */
+    .nf-tally {
+      margin-top: 10px;
       display: flex;
-      align-items: center;
       justify-content: center;
-      gap: 7px;
+      gap: 18px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
     }
-    .nf-interval select {
-      border: 1px solid var(--cream-2);
-      border-radius: 10px;
-      background: var(--cream);
-      color: var(--brown-deep);
-      font-size: 0.85rem;
-      min-height: 44px;
-      padding: 4px 10px;
-      cursor: pointer;
-      -webkit-appearance: auto;
+    .nf-tally:empty { display: none; }
+    .nf-tally > span { display: inline-flex; align-items: center; gap: 5px; }
+    .nf-pips { display: inline-flex; gap: 3px; }
+    .nf-pip {
+      width: 8px; height: 8px; border-radius: 50%;
+      border: 1.5px solid currentColor; opacity: 0.55;
     }
-    .nf-interval select:focus-visible { outline: 2px solid var(--feed); outline-offset: 2px; }
+    .nf-pip.is-on { background: currentColor; opacity: 1; }
+    .nf-tally .t-milk { color: var(--feed); }
+    .nf-tally .t-meal { color: var(--solid); }
+    .nf-tally b { color: var(--brown-deep); font-weight: 600; }
 
     /* ── Today's Plan (projected feeds + naps, re-anchored on real events) ── */
     .plan-card {
@@ -745,6 +744,8 @@
       background: var(--feed);
       box-shadow: 0 0 0 1.5px var(--surface);
     }
+    /* Meals: same size, a square so it reads apart from milk without colour too */
+    .week-feed-dot.is-solid::before { background: var(--solid); border-radius: 1px; }
     .week-legend {
       display: flex;
       align-items: center;
@@ -767,6 +768,7 @@
       border-radius: 50%;
       background: var(--feed);
     }
+    .week-swatch-feed.is-solid { background: var(--solid); border-radius: 1px; }
 
     /* Time-since line inside each log button: turns the grid into a status
        display, so "did I already log this?" is answered before you tap. */
@@ -855,13 +857,13 @@
        ("what is happening right now") and were previously two cards ~800px
        apart, with the sleep answer below a scroll-trapping history list. -->
   <div class="next-feed-card stale-dim" id="nextFeedCard">
-    <div class="nf-title">🍼 Next Feed</div>
+    <!-- Next up = the next milk or meal in Today's Plan that hasn't been logged.
+         Replaced the "every N hours" countdown 2026-12-01: on a fixed 4 milk + 3 meal
+         day the plan, not an interval, says what comes next. -->
+    <div class="nf-title" id="nextUpTitle">Next up</div>
     <div class="nf-time nf-neutral" id="nextFeedDisplay">—</div>
+    <div class="nf-tally" id="nextUpTally"></div>
     <div class="sleep-state-text is-unknown" id="sleepStateText">⋯ Camera offline</div>
-    <div class="nf-interval">
-      <span>Every</span>
-      <select id="feedIntervalSel" onchange="saveInterval(+this.value)"></select>
-    </div>
     <div class="stale-note" id="staleNote" hidden></div>
   </div>
 
@@ -951,7 +953,8 @@
     <div class="week-grid" id="weekGrid"></div>
     <div class="week-legend">
       <span><span class="week-swatch-sleep"></span>Sleep</span>
-      <span><span class="week-swatch-feed"></span>Feed</span>
+      <span><span class="week-swatch-feed"></span>Milk</span>
+      <span><span class="week-swatch-feed is-solid"></span>Meal</span>
       <span>shaded = 7p–7a</span>
     </div>
     <div class="nap-empty" id="weekEmpty" hidden>Patterns appear here as feeds and sleep are logged.</div>
@@ -1033,16 +1036,6 @@
       const h = Math.floor(mins / 60), m = mins % 60;
       return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
     }
-
-    (function buildIntervalOptions() {
-      const sel = document.getElementById("feedIntervalSel");
-      for (let m = 15; m <= 720; m += 15) {
-        const opt = document.createElement("option");
-        opt.value = m;
-        opt.textContent = fmtInterval(m);
-        sel.appendChild(opt);
-      }
-    })();
 
     // --- Foods ---
     // foodMode is "new" (free text) or a food name (editing that food's reaction).
@@ -1232,40 +1225,64 @@
       return d;
     }
 
-    function updateNextFeed(data) {
-      const sel = document.getElementById("feedIntervalSel");
-      sel.value = data.feed_interval_minutes;
+    // Kinds of plan row that a logged Feed / Solid fills (mirrors PLAN_MATCH_TYPE).
+    const PLAN_EAT_KINDS = { wake: "Feed", feed: "Feed", bed: "Feed", solid: "Solid" };
 
-      const el   = document.getElementById("nextFeedDisplay");
-      const card = document.getElementById("nextFeedCard");
-      const nextIso = data.next_feed_iso;
-      if (!nextIso) {
-        el.textContent = "No feed logged yet";
+    function updateNextFeed(data) {
+      const el    = document.getElementById("nextFeedDisplay");
+      const title = document.getElementById("nextUpTitle");
+      const card  = document.getElementById("nextFeedCard");
+      const plan  = data.schedule;
+      updateTally(plan && plan.tally);
+      if (!plan) return;
+
+      // The next milk/meal row nobody has logged yet. A row stays "next" (overdue)
+      // until it is past the matching tolerance — after that a late log would no
+      // longer pair with it, so the card moves on and the plan shows it unlogged.
+      const tolMs = (plan.match_tolerance_minutes || 75) * 60000;
+      const now = Date.now();
+      const next = plan.items.find(it => it.kind in PLAN_EAT_KINDS && !it.actual_iso
+                                         && new Date(it.iso).getTime() + tolMs >= now);
+      if (!next) {
+        title.textContent = "Next up";
+        el.textContent = "All done for today 🌙";
         el.className = "nf-time nf-neutral";
-        card.className = "next-feed-card";
+        card.className = "next-feed-card stale-dim";
         return;
       }
-      const diff   = Math.round((new Date(nextIso) - Date.now()) / 60000);
+      // Labels carry their own emoji ("🥣 Lunch"); the title gets the whole label.
+      title.textContent = "Next up · " + next.label.replace(/ · .*/, "");
+      const diff   = Math.round((new Date(next.iso) - now) / 60000);
       const absMin = Math.abs(diff);
       const hms    = diff >= 0 ? `in ${fmtInterval(absMin)}` : `${fmtInterval(absMin)} overdue`;
-      const clock  = new Date(nextIso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
-      el.textContent = `${hms} · around ${clock}`;
+      el.textContent = `${hms} · ${fmtClock(next.iso)}`;
       const state = diff > 15 ? "ok" : diff >= 0 ? "soon" : "late";
       el.className   = `nf-time nf-${state}`;
-      card.className = `next-feed-card status-${state}`;
+      card.className = `next-feed-card stale-dim status-${state}`;
     }
 
-    async function saveInterval(mins) {
-      try {
-        await fetch("/settings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ feed_interval_minutes: mins }),
-        });
-        refresh();
-      } catch (e) {
-        showToast("Error saving interval");
-      }
+    function updateTally(tally) {
+      const box = document.getElementById("nextUpTally");
+      box.replaceChildren();
+      if (!tally) return;
+      [["Feed", "🍼 Milk", "t-milk"], ["Solid", "🥣 Meals", "t-meal"]].forEach(([type, name, cls]) => {
+        const t = tally[type];
+        if (!t) return;
+        const wrap = document.createElement("span");
+        wrap.className = cls;
+        const pips = document.createElement("span");
+        pips.className = "nf-pips";
+        for (let i = 0; i < Math.max(t.planned, t.logged); i++) {
+          const p = document.createElement("span");
+          p.className = "nf-pip" + (i < t.logged ? " is-on" : "");
+          pips.appendChild(p);
+        }
+        const txt = document.createElement("b");
+        txt.textContent = `${t.logged}/${t.planned}`;
+        wrap.append(name + " ", pips, txt);
+        wrap.setAttribute("aria-label", `${name.slice(3)}: ${t.logged} of ${t.planned}`);
+        box.appendChild(wrap);
+      });
     }
 
     const TYPES  = ["Wet", "Dirty", "Play", "Feed", "Medicine", "Probiotic", "Solid"];
@@ -1895,21 +1912,26 @@
           track.appendChild(block);
         }
 
-        // Feed dots: nudge tight clusters sideways (30%/70%) so they don't stack.
-        const feeds = (day.feeds || []).slice().sort();
+        // Milk + meal dots: nudge tight clusters sideways (30%/70%) so they don't
+        // stack. Both kinds share one sorted pass so a meal right after a milk
+        // also gets nudged.
+        const dots = [
+          ...(day.feeds  || []).map(iso => ({ iso, cls: "week-feed-dot",             msg: "🍼 Milk" })),
+          ...(day.solids || []).map(iso => ({ iso, cls: "week-feed-dot is-solid",    msg: "🥣 Meal" })),
+        ].sort((a, b) => a.iso < b.iso ? -1 : 1);
         let prevPx = -Infinity, clusterIdx = 0;
-        for (const iso of feeds) {
+        for (const d of dots) {
           hasAny = true;
-          const min = minuteOfDay(iso);
+          const min = minuteOfDay(d.iso);
           const px = min / MINS_IN_DAY * TRACK_PX;
           clusterIdx = (px - prevPx < 8) ? clusterIdx + 1 : 0;
           prevPx = px;
 
           const dot = document.createElement("div");
-          dot.className = "week-feed-dot";
+          dot.className = d.cls;
           dot.style.top = (min / MINS_IN_DAY * 100).toFixed(2) + "%";
           if (clusterIdx > 0) dot.style.left = clusterIdx % 2 === 1 ? "30%" : "70%";
-          const msg = `🍼 Feed · ${wkday(iso)} ${fmtClock(iso)}`;
+          const msg = `${d.msg} · ${wkday(d.iso)} ${fmtClock(d.iso)}`;
           dot.title = msg;
           dot.onclick = () => showToast(msg);
           track.appendChild(dot);
