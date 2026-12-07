@@ -36,24 +36,24 @@ def test_template_renders_in_order_for_today():
     s = day_schedule([], now=at("12:00"))
     assert [i["iso"][11:16] for i in s["items"]] == [p[0] for p in DAY_PLAN]
     assert all(i["iso"].startswith(D) for i in s["items"])
-    assert row(s, "08:00")["end_iso"] == f"{D}T09:00:00"
-    assert row(s, "10:00")["end_iso"] is None
+    assert row(s, "08:45")["end_iso"] == f"{D}T10:15:00"
+    assert row(s, "10:15")["end_iso"] is None
     print("  template in order, dated today, nap ends set  ✓")
 
 
 def test_logged_feed_pairs_with_its_row():
     s = day_schedule([ev("Feed", "06:10"), ev("Feed", "10:22")], now=at("11:00"))
     assert row(s, "06:00")["drift_minutes"] == 10
-    assert row(s, "10:00")["actual_iso"] == f"{D}T10:22:00"
-    assert row(s, "10:00")["drift_minutes"] == 22
-    assert row(s, "14:30")["actual_iso"] is None
+    assert row(s, "10:15")["actual_iso"] == f"{D}T10:22:00"
+    assert row(s, "10:15")["drift_minutes"] == 7
+    assert row(s, "15:00")["actual_iso"] is None
     print("  logged feeds pair with rows, drift reported  ✓")
 
 
 def test_logged_solid_pairs_with_solid_row_only():
     s = day_schedule([ev("Solid", "17:35")], now=at("19:00"))
-    assert row(s, "17:30")["drift_minutes"] == 5
-    assert row(s, "19:15")["actual_iso"] is None, "a solid must not fill a milk row"
+    assert row(s, "17:15")["drift_minutes"] == 20
+    assert row(s, "18:45")["actual_iso"] is None, "a solid must not fill a milk row"
     print("  solids pair with solid rows, not milk  ✓")
 
 
@@ -64,8 +64,8 @@ def test_night_feed_is_not_the_wake_feed():
 
 
 def test_rows_without_a_log_type_carry_no_match_fields():
-    s = day_schedule([ev("Feed", "08:10")], now=at("09:00"))
-    assert "actual_iso" not in row(s, "08:00"), "a nap row must never claim a feed"
+    s = day_schedule([ev("Feed", "08:50")], now=at("09:00"))
+    assert "actual_iso" not in row(s, "08:45"), "a nap row must never claim a feed"
     print("  nap/routine rows never pair with events  ✓")
 
 

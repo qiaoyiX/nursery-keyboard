@@ -303,22 +303,25 @@ def next_feed_iso(entries, interval_minutes):
 # 7 days to 2026-09-23 (steady ~06:00 wake, 3 naps, late third nap pushing bedtime
 # into a broken 20:00–22:00). Edit the rows here when her schedule changes.
 #
-# 2026-12-01: 4 milk feeds + 3 meals (breakfast/lunch/dinner). Nap times follow what the
-# crib camera measured 2026-11-25..27 (~08:10, ~11:40–13:00, ~16:30 catnap, bed ~19:30).
-# The 4 milks are the wake, 10:00, 14:30 and bedtime rows ("wake" and "bed" match Feed).
+# 2026-12-01: 4 milk feeds + 3 meals (breakfast/lunch/dinner).
+# 2026-12-07: 3 naps → 2. The crib camera (12-01..07) showed wake ~05:30–06:00, nap 1
+# ~08:15, a midday nap anywhere 11:00–13:15 and a late 15:00–17:00 catnap. Dropping the
+# catnap: wake windows of ~2¾h / ~2¾h / ~4h, nap 2 moved after lunch so it can be the long
+# one, and bedtime pulled earlier to 18:45 to cover the longer last stretch during the
+# transition (move it back toward 19:15 once she copes).
+# The 4 milks are the wake, 10:15, 15:00 and bedtime rows ("wake" and "bed" match Feed).
 
 DAY_PLAN = [  # (start, end or None, kind, label)
     ("06:00", None,    "wake",    "☀️ Wake + milk"),
-    ("07:00", None,    "solid",   "🥣 Breakfast"),
-    ("08:00", "09:00", "nap",     "😴 Nap 1"),
-    ("10:00", None,    "feed",    "🍼 Milk"),
-    ("11:00", None,    "solid",   "🥣 Lunch"),
-    ("11:45", "13:00", "nap",     "😴 Nap 2 · the long one"),
-    ("14:30", None,    "feed",    "🍼 Milk"),
-    ("16:15", "16:45", "nap",     "😴 Nap 3 · catnap"),
-    ("17:30", None,    "solid",   "🥣 Dinner"),
-    ("18:45", None,    "routine", "🛁 Bedtime routine"),
-    ("19:15", None,    "bed",     "🌙 Milk + asleep for the night"),
+    ("07:15", None,    "solid",   "🥣 Breakfast"),
+    ("08:45", "10:15", "nap",     "😴 Nap 1"),
+    ("10:15", None,    "feed",    "🍼 Milk"),
+    ("11:45", None,    "solid",   "🥣 Lunch"),
+    ("13:00", "14:45", "nap",     "😴 Nap 2 · the long one"),
+    ("15:00", None,    "feed",    "🍼 Milk"),
+    ("17:15", None,    "solid",   "🥣 Dinner"),
+    ("18:15", None,    "routine", "🛁 Bedtime routine"),
+    ("18:45", None,    "bed",     "🌙 Milk + asleep for the night"),
 ]
 
 # Which logged event type fills which kind of row. Wake and bed both start with milk.
